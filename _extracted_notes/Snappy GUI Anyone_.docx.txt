@@ -1,0 +1,70 @@
+UPDATE as of Feb 2 2016
+please see
+https://plus.google.com/+KevinGunnCanonical/posts/fqyGX7rt5Dk
+and
+https://code.launchpad.net/~mir-team/+snap/mir-server
+TL;DR is: We’ve changed a bit, snapcraft2.0 etc
+Please consider this document historical. 
+Historical post below:
+Snappy GUI anyone ?
+Hi all, this post previously gave a lot of credit to Mike Terry who taught me a lot about snappy, it’s purpose, and wrote some cool tools early on. I need to update this post with some more recent information to keep it relevant as people do continue to return to it. First, for your personal snap development please don’t use the deb2snap tool mentioned below, I am leaving it here only as an expedient means to show what’s possible. You should be using snapcraft . It is the official supported tool, if you have questions or need help with snapcraft please join the discussion on IRC or our mailing list. So hopefully by now you’re familiar with Ubuntu Core if not check it out before continuing on. 
+At any rate, being a graphics and UI dude I wondered, what about those “things” that embedded software devices but need just a little bit of UI to make configuration or customer interaction easier. Things like kitchen appliances or environmental controls connected to your home. Even commercial things like ATMs, interactive shopping map stands, or self service point-of-sale machines.
+So with some help from Mike in a very short time he helped me create this example. All we needed was the Ubuntu Core, the Mir framework snap, and then a Qt QML example app as a snap. In our case we just picked the clock app from the Qt QML reference applications.
+Video only for historical purposes will help with visual expectations if you didn’t work through the original version of this post, actual steps have change a little ( https://www.youtube.com/watch?v=DJjYC_-wcSQ ) that starts around step 3, since the instructions for downloading the Ubuntu Snappy Core are pretty easy to follow.
+1) get your Snappy Core image & tools
+First, follow the instructions to add the ppa & install the Snappy tools here https://developer.ubuntu.com/en/snappy/start/
+and then follow the instructions under the subheading “Launch Snappy locally with KVM on Linux“ through the line where you unzip your image. At this point you should have an image  ubuntu-15.04-snappy-amd64-generic.img sitting in your directory.
+2) Install Virtual Machine Manager
+This will just make your life easier dealing with a virtual machine (VM), thanks for another hot tip Mike Terry. You can just search the Ubuntu Software Center for Virtual Machine Manager (VMM) and select install. 
+3) Launch your Snappy image in the Virtual Machine Manager
+Now launch your VMM application. Select the icon for “New Virtual Machine” (or menu to File->New Virtual Machine). In the dialog select the radio button for “Import Existing Disk Image”, browse to your ubuntu-15.04-snappy-amd64-generic.img  and select it. You can leave the other defaults. Once you select your way forward, it should launch another window with your Snappy VM in it. Once the system settles it will provide you a prompt. Just click on the window to interact with the VM, to escape select “control+alt” keys. To login, the Snappy image user is “ubuntu” and password is “ubuntu”.
+4) Check if it’s sane & install the Mir snap
+In the VM window, just type $ ifconfig to see the ip address. Then, in another console on your host type 
+$ ssh ubuntu@<ip address you just got>
+When prompted type “yes” and “ubuntu” for the password.
+You should now be ssh’d into your local VM, do 
+$ snappy search
+and you see a list of snaps that you could install and it’s sane. If not, go back through the instructions. You can leave this terminal up, as it will be handy to work in.
+First, you may need to install additional packages in order to build the Mir snap.
+$ sudo add-apt-repository ppa:snappy-dev/tools
+$ sudo apt-get update
+$ sudo apt-get install cmake gcc-multilib ubuntu-snappy-cli mir-demos dpkg-dev mir-graphics-drivers-desktop bzr wget python3-apt  qtdeclarative5-examples qtubuntu-desktop
+Now, get the branch to create the actual snap.
+$ bzr branch lp:~mir-team/mir/snappy-packaging
+$ cd snappy-packaging
+Next step takes some time, so be patient. Have a coffee and check mail...
+$ make
+$ scp mir_*.snap ubuntu@xxx.xxx.xxx.xxx:/home/ubuntu
+Now switch back to the terminal ssh’d into your VM to install the Mir snap.
+$  sudo snappy install --allow-unauthenticated mir_*.snap
+Note: it might take a moment. 
+Eventually you should see the Mir server launch, the screen will go blank except for a large mouse cursor in the upper left of the screen. The cursor should respond to corresponding mouse movement input as well.
+You may have noticed the install uses a different name than the Mir snap as it’s listed in the store, this is due to the fact frameworks are still considered experimental and the security team did not want the Mir snap easily installed from the store for accidental use in production.
+5) Let’s build the Qt clock snap & run the clock app
+Remember, for developing a legitimate snap for distribution please do not use this method, see snapcraft .
+First, you may need to install additional packages in order to build the Qt clock snap.
+$ sudo add-apt-repository ppa:snappy-dev/tools
+$ sudo apt-get update
+$ sudo apt-get install cmake gcc-multilib ubuntu-snappy-cli dpkg-dev bzr wget python3-apt  qtdeclarative5-examples qtubuntu-desktop
+Now, get the branch to create the actual snap.
+$ bzr branch lp:~mir-team/mir/snappy-packaging
+$ cd snappy-packaging
+Next step takes some time, so be patient. Have a coffee and check mail...
+$ make
+$ scp mir_*.snap ubuntu@xxx.xxx.xxx.xxx:/home/ubuntu
+Now switch back to the terminal ssh’d into your VM to install the Mir snap.
+$  sudo snappy install --allow-unauthenticated mir_*.snap
+Now with your mouse, click on the VM window of the VMM app, and move the cursor around, you should see the screen change and big black cursor show up. That means the mir_demo_server is running.
+Now back to your host terminal. You should still be in the ./snappy-packaging directory there.
+$ cd deb2snap
+$ ./deb2snap -d 15.04 --mir /usr/lib/x86_64-linux-gnu/qt5/examples/quick/demos/clocks/clocks
+Again, be patient and have a coffee.
+$ scp *.snap ubuntu@xxx.xxx.xxx.xxx:/home/ubuntu
+Now back to your terminal ssh’d into your VM.
+$ sudo snappy install --allow-unauthenticated qtdec*.snap
+$ export LC_ALL=C.UTF-8
+$ sudo qtdeclarative5-examples-amd64.clocks
+Now be amazed...behold your VM window and move your clocks.
+Note: for convenience, to start/stop mir compositor use, mind the mir version (snap1.1) as it may change
+$ sudo systemctl stop mir_system-compositor_snap1.1
+$ sudo systemctl start mir_system-compositor_snap1.1

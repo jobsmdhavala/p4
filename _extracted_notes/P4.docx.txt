@@ -1,0 +1,97 @@
+P4 Public Info
+For starters
+Paper that describes pipeline RMT (Reconfigure Match-action Table) architecture
+link "Forwarding Metamorphosis: Fast Programmable Match-Action Processing in Hardware for SDN", Pat Bosshart, Glen Gibb, Hun-Seok Kim, George Varghese, Nick McKeown, Martin Izzard, Fernando Mujica, Mark Horowitz, SIGCOMM 2013
+http://yuba.stanford.edu/~grg/docs/sdn-chip-sigcomm-2013.pdf
+Paper introducing P4 language from 2014 (the idea and some details, not the language spec)
+link "P4: Programming Protocol-Independent Packet Processors", Pat Bosshart, Dan Daly, Glen Gibb, Martin Izzard, Nick McKeown, Jennifer Rexford, Cole Schlesinger, Dan Talayco, Amin Vahdat, George Varghese, David Walker, ACM SIGCOMM Computer Communication Review, July 2014
+http://www.sigcomm.org/sites/default/files/ccr/papers/2014/July/0000000-0000004.pdf
+link Talks by Barefoot Networks employees about Tofino ASIC and P4 at Networking Field Day 14, 2017-Jan-18
+https://techfieldday.com/appearance/barefoot-networks-presents-at-networking-field-day-14
+Reference
+link p4.org - includes specs for P4_14 and P4_16 languages, and many other things
+link Github p4lang organization, with open source P4 compiler, behavioral model, etc.
+Digging deeper
+A paper on techniques for compiling P4 programs to pipeline hardware architectures like RMT and Intel FlexPipe
+link Lavanya Jose, Lisa Yan, George Varghese, Nick McKeown, "Compiling Packet Programs to Reconfigurable Switches", 12th USENIX Symposium on Networked Systems Design and Implementation (NSDI '15), May 4-6, 2015, Oakland, CA, USA
+Design and algorithm to program a packet parser capable of reading multiple headers per cycle:
+link "Leaping multiple headers in a single bound: Wire-speed parsing using the Kangaroo system," C. Kozanitis, J. Huber, S. Singh, and G. Varghese, IEEE INFOCOM, pp. 830–838, 2010.
+Design of fixed and programmable packet parsers:
+link "Design principles for packet parsers," G. Gibb, G. Varghese, M. Horowitz, and N. McKeown, ANCS, pp. 13-24, 2013.
+Research papers
+Potential applications of programmable forwarding
+link "NetPaxos: Consensus at Networks Speed", Huynh Tu Dang, Daniele Sciascia, Marco Canini, Fernando Pedone, Robert Soulé
+link "Paxos Made Switch-y", Huynh Tu Dang, Marco Canini, Fernando Pedone, Robert Soulé
+Formally proving things about networks
+Investigating use of P4 specified data planes in formally proving properties about a network's behavior
+link "Automatically verifying reachability and well-formedness in P4 Networks", Nuno P. Lopes, Nikolaj Bjorner, Nick McKeown, Andrey Rybalchenko, Dan Talayco, George Varghese, Microsoft Research, September 2016
+P4 language extensions
+Introduction
+Physical table annotations
+Configuration registers
+P4 source code specifiation of PRE (Packet Replication Engine)
+Introduction
+The base P4_14 and P4_16 languages do not include the things described below.  They seem like useful extensions to have when producing a chip.
+Kinds of P4 compilers mentioned below include:
+P4->bmv2 - the existing open source P4 compiler that produces a particular format of JSON file that is read by the open source bmv2 behavioral model, and can then emulate the behavior of that P4 program, responding to control plane table add/remove operations, and able to forward packets based upon the P4 program's behavior, and the current table contents.  It is pretty much certain that we would need to enhance this P4->bmv2 compiler, and the bmv2 behavioral model code, for these extensions and perhaps for other reasons.
+P4->P4_target_ASIC - a compiler similar to Barefoot's compiler that targets its Tofino ASIC, except the "P4_target_ASIC" is not Tofino but something developed independently.  Such a P4 target ASIC is expected to be reprogrammable in the field and able to implement the behavior of a wide variety of different P4 programs.
+P4->gates - a compiler being developed within InsBU that can take a P4 program and produce a 'fixed function' ASIC.  Such an ASIC would be either 0% P4-reprogrammable in the field, or perhaps have a few 'islands' of flexible logic similar to a P4 target ASIC that are field-programmable.  The main motivation for this compiler is to produce a cheaper ASIC with behavior specified via P4 source code.
+Physical table annotations
+Motivation: P4 tables have only one key format each, and one set of compound actions associated with them.  It is common in networking ASICs to have the following kinds of tables with not only different formats for keys, but also different widths for keys mingled together with each other, and this is something we want to keep in P4-specified ASICs.
+Example 1: FIB tables often have things like 80-bit IPv4 unicast and MPLS keys, 160-bit IPv4 multicast and IPv6 unicast keys, and 320-bit IPv6 multicast keys.  The capacity of a table might be 1 million 80-bit keys, or 1/2 million 160-bit keys, or 1/4 million 320-bit keys, or any mixture thereof.  Such hardware often restricts 320-bit keys to be at hardware indices that are a multiple of 4, 160-bit keys to be at a hardware index that is a multiple of 2, and 80-bit keys can be at any hardware index.  Thus at hardware index 4*n through 4*n+3, there could be 1 320-bit key, 2 160-bit keys, 2 80-bit keys and a 160-bit key, a 160-bit key and 2 80-bit keys, or 4 80-bit keys.  Software typically doesn't have to choose which entries are going to be used for which width of keys in large 'blocks', but can do so at a fine grained basis.
+Example 2: ACL TCAM tables often have similar things as FIB, e.g. 192-bit keys for IPv4, 384-bit keys for IPv6, with similar ability to mingle different widths of keys with each other as described in Example 1.
+In P4_14 and P4_16, one way to achieve this would be to write a separate P4 table definition for each key format.  Each table would have its own unique table name in P4.  Each would have an annotation indicating a 'hardware table name'.  If P4 tables T1 and T2 both had the same 'hardware table name' HW_TABLE1, then those P4 tables should be combined into that one table in hardware.  A P4->gates or P4->P4_target_ASIC compiler would need to process these annotations and do the appropriate combination of multiple possible uses into the same hardware table.
+A P4->bmv2 compiler could ignore these annotations, and simply keep the different P4 tables separate.  For a particular collection of table entries successfully added by the control plane, there should be no difference in the packet forwarding behavior between an implementation that combined the two tables into one, vs. an implementation that did not.
+If the target can support only one access per packet to the combined hardware table, the compiler should give an error during compilation unless it can prove that the hardware table would be accessed at most one time per packet.  For example, if P4 tables T1, T2, and T3 are annotated to be combined into the same hardware table HW_TABLE1, then the accesses to T1, T2, and T3 should be provably in mutually disjoint conditional paths of the P4 program control flow, e.g. something similar to:
+    if (condition1) {
+        apply(T1);
+    } else if (condition2) {
+        apply(T2);
+    } else {
+        apply(T3);
+    }
+This is only one example.  Of course there are other more complex cases where one could prove that the table accesses were mutually exclusive.
+Also note that in the FPX hardware of the current N9K ASICs, the L3 SA and L3 DA tables are the same physical tables, designed with '2-ported memories' (implemented using multiple 1-ported memories), so that the physical table can be searched 2 times per packet.  One way to do this would be to define separate L3 SA and L3 DA tables in P4 source code, add annotations so that they are mapped to the same hardware table that can be accessed 2 times per packet, and then the compiler could check that the physical table was accessed at most 2 times per packet (rather than 1 time per packet as described above).  Similarly for the MAC SA and MAC DA tables in N9K ASICs.
+Aside: Why isn't such a thing in the base P4 language already?  I don't know the history of whether something like this was proposed before or not.  For the particular case of Barefoot's products, they have publicly claimed that they can change table sizes in a P4 program, recompile the P4 program in a minute or two, then load that new program into a Tofino ASIC with at most a 50 millisecond time interval when packet forwarding is stopped.  If their customers are happy with this, there isn't much motivation for them to have such a capability.
+Proposed syntax: none yet, but should be a straightforward use of P4_16's Annotations syntax for a table.  See "Annotations" section of P4_16 language spec.
+Configuration registers
+Motivation: This is purely intended as a method to get the compiler to produce cheaper hardware in a P4->gates compiler for an expected common use case.  It could also be useful in a P4->P4_target_ASIC compiler if the P4_target_ASIC had a few 'config registers' sprinkled throughout the chip intended for this purpose.  This common use case is often solved in situations where RTL is written by hand by having configuration registers that are writable by the control plane, and used in one (or sometimes more) hardware modules to affect packet forwarding behavior.
+Without any enhancements to the P4 language, there is at least one way that can achieve the same behavior.
+Method 1: Define a P4 table that has no fields at all in its search key, and one action that assigns a control-plane specified value in the table result to a metadata field.  For example, using P4_16 syntax:
+    action save_config_register_value_in_metadata (bit<16> cfg_reg1_value) {
+        my_metadata.cfg_reg1_value = cfg_reg1_value;
+    }
+    table get_config_registers () {
+        key = { }
+        actions = { save_config_register_value_in_metadata; }
+    }
+The control plane modifies the 'config register' value by writing one entry to the table 'get_config_registers' with the one action, and the desired value o 'cfg_reg1_value'.  The P4 code at packet forwarding time applies this table once before using the value of 'my_metadata.cfg_reg1_value'.
+Disadvantage: If the compiler implements this as an actual table lookup operation, that could be expensive in an RMT architecture chip.  It is also wasteful to use a whole SRAM for only a single entry table.  If the compiler does not do a good job of eliminating fields from the packet vector that are no longer needed, this approach can also increase the size of the packet vector noticeably.
+A P4->gates compiler could implement such tables that results in one config register per time that the table is applied.  If the table is applied multiple times to get the same config register value in multiple places in the P4 program's control flow, the compiler could generate multiple instances of config registers, all containing the same value (perhaps updated via separate control plane writes, one per instance, if this does not cause atomicity issues, e.g. because software only writes the registers when no traffic is flowing, e.g. at chip init time).
+If having a special annotation on such tables would make it easier for the compiler to infer this, we could create one, but another possibility is that a P4->gates compiler could simply automatically do this for any table with no fields in its search key, and actions that are 'simple enough'.  The explicit annotation might help simplify compiler implementation.  Another reason for the explicit annotation is that it would be explicitly allowed that such tables could be applied multiple times per packet.
+P4 source code specifiation of PRE (Packet Replication Engine)
+Motivation: The behavior of a PRE can be fairly involved, and having a way to specify its behavior in P4 source code might be helpful.
+In P4_14 there is assumed to be some kind of PRE in the standard architecture, but it is not specified how it behaves.  In P4_16, it explicitly defines how one can define an 'architecture' in P4 source code, which enables the specification of architectures that have a PRE, as well as architectures that do not have a PRE at all (the absence of a PRE can be reasonable for some architectures like a software packet forwarding engine in the hypervisor layer like OVS, and perhaps in a NIC).
+The InsBU family of ASICs all have a PRE in them, and the particular features of each have changed somewhat across different ASICs, as issues have been found and corrected, or new features added.
+It may prove useful to be able to define the behavior of a PRE in P4 source code, which could then be compiled to at least a behavioral model, gates, or a P4_target_ASIC.
+I would expect that such P4 source code would look roughly like this:
+input is a few hundred bits that are a subset of the ingress pipeline packet vector
+one 'pass' through the P4 control flow of the PRE would do one or two table lookups on something like a MET table, execute some logic to decide whether to make a copy of the packet or not (with some set of packet vector fields sent to the queuing system for that copy)
+if some logic determines that we might need to do another 'pass' because we might need to generate another copy of this packet, call a P4 extern function to recirculate this packet back through the same control flow, with some modified packet vector fields that save the progress made, e.g. a new value of a MET pointer to read in the next pass that is different than the entry read in the pass being done now.  If that P4 extern function is not called, then no 'recirculation' will occur, and no more copies of this packet will be made.
+ 
+Tech talks given within Cisco
+2017-Jan-27 "P4 Introduction" and 2017-Apr-13 "P4 Deeper Dive", Andy Fingerhut
+[link] to ACI team tech talk page.  Search for "P4" on the linked page to find talk recordings
+2017-Apr-20, P4 demo given to N9k ASIC team, Andy Fingerhut and Palathingal Frank
+[webex recording] Password: Jfi7aWWP  (sorry, background audio a bit noisy at times in recording)
+Source code of demo.p4 program running on behavioral model for these demos: [link] to heavily commented version on public Github repo
+2017-May-04, P4 demo part 2 with P4 code coverage, Andy Fingerhut
+[webex recording] Password: pFmXqX5B
+link "Programming the Network Dataplane in P4", Changhoon Kim, 2016-Feb-26
+A tech talk on Doppler ASIC by Mel Tsai, 2015-Dec-04, on this web page (search for Doppler on the linked page)
+2017-May-19 dRMT Architecture Overview, Sharad Chole
+[webex recording] Password: 6RcMht7b
+2017-Aug-18 Using SMT solvers to auto-generate test cases for P4 programs that achieve full branch coverage, Andres Nötzli
+ [webex recording] Password: tPpFm5wB
+2017-Sep-25 Update on using SMT solvers to auto-generate test cases for P4 programs, Andres Nötzli and Andy Fingerhut
+[webex recording] Password: Jj4Gfj7t

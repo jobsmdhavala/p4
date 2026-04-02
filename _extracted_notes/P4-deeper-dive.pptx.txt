@@ -1,0 +1,97 @@
+## Slide 1
+P4 deeper dive
+Apr 13, 2017
+Andy Fingerhut
+
+## Slide 2
+References
+http://aci-sw/CM/TechTalks
+Search for “P4 Introduction” for earlier tech talk recording and slides.
+https://github.com/jafingerhut/p4-guide
+Code for sample P4 programs in demo1, demo2, demo3 directories.
+Instructions for compiling and running them in README files.
+https://github.com/p4lang/p4c
+https://github.com/p4lang/behavioral-model
+Open source P4 compiler and behavioral model
+http://p4.org
+Everything P4, except the stuff you need to pay money or sign an NDA for.
+
+## Slide 3
+P4 design goals
+High level language to specify behavior of part of a packet forwarding fast path
+Higher level than microcode or Verilog.
+Some pipelined chips require programmer to specify which pipeline stage things happen in.  With P4, that is the compiler’s job.
+Can specify packet header parsers, and sequences of tables performing matches and actions
+Level of abstraction is similar to “C plus special libraries for parsers and match-action tables”
+Tables let you specify exact, longest prefix, or ternary match on fields
+You don’t have to implement those kinds of table searches yourself
+compiler’s job is to make those happen with whatever works in the target, e.g. hash tables, direct index SRAMs, TCAMs, tries, special software algorithms, etc.
+You don’t get to specify how those work under the hood, unless you are implementing the target device yourself, or the compiler for your target lets you give annotations to specify it.
+(or you are a masochist and try to create an LPM trie out of simpler tables)
+P4 has restrictions designed in, vs. C, that makes it possible to compile to chips that can achieve multiple billions of packets per second with 2016 ASIC technology.
+
+## Slide 4
+P4 design goals
+Possible to compile to several kinds of targets, including:
+ASICs with enough flexibility designed into them, like Barefoot’s Tofino, and Cisco’s Doppler
+FPGAs
+Programmable NICs (e.g. Netronome)
+NPUs that uses processor cores like Intel, ARM, etc. such as Cisco CPP family, probably EZchip
+Programmable packet filters in Linux kernel like EBPF (Extended Berkeley Packet Filter)
+Software behavioral model, for testing of data packet behavior and interaction with control plane code
+Maybe in future: Cisco’s VPP (Vector Packet Processor) high performance software routing/switching code    https://wiki.fd.io/view/VPP/What_is_VPP%3F
+Explicit definition of tables enables auto-generation of lowest level portions of control plane code from P4 source code:
+Table read/write/modify APIs, and their implementation
+
+## Slide 5
+P4 non-goals
+No features for specifying behavior of buffering and queue scheduling parts of a forwarding ASIC.
+P4 program does specify which queue to put the packet into
+Not a general purpose programming language.
+Not appropriate for writing control plane code.
+
+## Slide 6
+P4 language
+This talk focuses on P4_16 version of language.
+Semantics and capabilities are very similar for both, but some nice additions in P4_16, and P4_14 use will likely die out in favor of newer version.
+Start with C
+Remove: loops, recursion, pointers, arrays (with 1 exception), malloc(), free(), unions, chars, floats, doubles
+All P4 programs can provably be executed in time and memory that is linear in the number of header bytes examined (assuming O(1) implementation of table search operations).
+Eliminating loops and recursion makes this possible.
+Eliminating pointers makes static analysis and compilation to hardware targets simpler – no pointer aliasing.
+https://en.wikipedia.org/wiki/Aliasing_(computing)
+
+## Slide 7
+P4 language
+Keep: int, struct, bit fields, if statements, function calls, arrays of headers
+Two kinds of ‘structs of bits fields’ in P4 source code:
+Keyword ‘header’ defines those packet headers extracted from incoming packets by parser
+Keyword ‘struct’ defines data associated with a packet derived in other ways, e.g. from table lookups.  Examples: VRF, logical interface derived from (port, VLAN)
+Arrays of headers have max length known at compile time
+Typical use case is a stack of MPLS headers.
+At run time, the number of array elements that are valid can vary during the processing of a packet, e.g. for MPLS push/pop operations.
+
+## Slide 8
+Typical P4_16 program structure
+Define header types you want to be able to parse/send
+Define struct types for metadata
+Metadata being information about a packet that need not be in the packet, e.g. BD, VRF, remembered index into later rewrite table, …
+parser
+Containing one or more state definitions, with state transitions defined between them based on contents of headers.
+control block for ingress match-action behavior
+Containing one or more table definitions, each defining the search key fields and one or more action’s that the control plane gets to choose among when adding entries to the table.
+Also contains an apply block of code defining the control flow between the tables.
+Apply block and actions can have if statements, examine or modify header and metadata fields, add/remove headers, call extern functions, etc.
+control block for egress match-action behavior
+control block for deparser, creating the output packet headers
+Package instantiation that ties them all together in a main object.
+
+## Slide 9
+More P4_16 details
+Which P4_16 language constructs are allowed where:
+Text https://github.com/jafingerhut/p4-guide/blob/master/p4-16-allowed-constructs.txt
+Drawing https://github.com/jafingerhut/p4-guide/blob/master/p4-16-allowed-constructs.pdf
+Also the (draft Dec 2016) language spec available at http://p4.org
+
+Example code at:
+https://github.com/jafingerhut/p4-guide/blob/master/demo1/demo1.p4_16.p4
